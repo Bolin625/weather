@@ -56,23 +56,50 @@ def parse_week(records):
     return cities
 
 
-def table(title, rows):
-    body = "".join(
-        f"<tr><td>{escape(t)}</td><td>{escape(wx)}</td>"
-        f"<td>{escape(lo)}–{escape(hi)}°C</td>"
-        f"<td>{escape(pop) + '%' if pop.isdigit() else '–'}</td></tr>"
+def icon(wx):
+    for word, symbol in (("雷", "⛈️"), ("雪", "❄️"), ("雨", "🌧️"), ("霧", "🌫️")):
+        if word in wx:
+            return symbol
+    if "晴" in wx:
+        return "🌤️" if "雲" in wx else "☀️"
+    return "⛅" if wx.startswith("多雲") else "☁️"
+
+
+def label(t):
+    """'12/25 18:00' -> '12/25 晚上'"""
+    name = {"00": "凌晨", "06": "白天", "12": "下午", "18": "晚上"}.get(t[6:8], t[6:])
+    return f"{t[:5]} {name}"
+
+
+def rain(pop):
+    return f"💧 {pop}%" if pop.isdigit() else "💧 –"
+
+
+def cards(rows):
+    out = ""
+    for i, (t, wx, lo, hi, pop) in enumerate(rows):
+        out += (f'<div class="card{" now" if i == 0 else ""}"><div class="when">{escape(label(t))}</div>'
+                f'<div class="icon">{icon(wx)}</div>'
+                f'<div class="temp">{escape(lo)}–{escape(hi)}°</div>'
+                f'<div>{escape(wx)}</div><div class="rain">{rain(pop)}</div></div>')
+    return f'<div class="cards">{out}</div>'
+
+
+def week_list(rows):
+    out = "".join(
+        f'<li><span>{escape(label(t))}</span><span>{icon(wx)}</span><span>{escape(wx)}</span>'
+        f'<span class="rain">{rain(pop)}</span><b>{escape(lo)}–{escape(hi)}°</b></li>'
         for t, wx, lo, hi, pop in rows)
-    return (f"<h2>{title}</h2><table><tr><th>開始時間</th><th>天氣</th>"
-            f"<th>氣溫</th><th>降雨機率</th></tr>{body}</table>")
+    return f'<h2>一週預報</h2><ul>{out}</ul>'
 
 
 def render(short_term, week):
     options = "".join(f"<option>{escape(c)}</option>" for c in short_term)
     sections = ""
     for i, (city, rows) in enumerate(short_term.items()):
-        extra = table("一週預報", week[city]) if city in week else "<p>一週預報暫時無法取得。</p>"
+        extra = week_list(week[city]) if city in week else "<p>一週預報暫時無法取得。</p>"
         sections += (f'<section data-city="{escape(city)}"{"" if i == 0 else " hidden"}>'
-                     f'{table("今明 36 小時", rows)}{extra}</section>')
+                     f'<h2>今明 36 小時</h2>{cards(rows)}{extra}</section>')
     updated = datetime.now(TAIPEI).strftime("%Y-%m-%d %H:%M")
     return f"""<!DOCTYPE html>
 <html lang="zh-Hant">
@@ -81,19 +108,37 @@ def render(short_term, week):
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>台灣天氣預報</title>
 <style>
-:root {{ color-scheme: light dark; }}
-body {{ font-family: system-ui, sans-serif; max-width: 720px; margin: auto; padding: 16px; }}
-select {{ font: inherit; padding: 8px; }}
-table {{ width: 100%; border-collapse: collapse; }}
-th, td {{ padding: 8px 4px; border-bottom: 1px solid #8884; text-align: left; }}
-footer {{ margin-top: 24px; font-size: .8rem; opacity: .7; }}
+:root {{ color-scheme: light dark; --bg: #eef5fc; --card: #fff; --text: #182838; --rain: #1769c2; }}
+@media (prefers-color-scheme: dark) {{ :root {{ --bg: #0f1722; --card: #1b2838; --text: #e8f0f8; --rain: #7cbcff; }} }}
+* {{ box-sizing: border-box; }}
+body {{ margin: 0; background: var(--bg); color: var(--text); font-family: system-ui, "Noto Sans TC", sans-serif; }}
+header {{ background: linear-gradient(135deg, #1565c0, #42a5f5); color: #fff; padding: 32px 16px; text-align: center; }}
+h1 {{ margin: 0 0 16px; }}
+select {{ font: inherit; padding: 10px 20px; border-radius: 99px; border: 0; background: #fff; color: #182838; }}
+main {{ max-width: 760px; margin: auto; padding: 8px 16px; }}
+h2 {{ font-size: 1.1rem; margin-top: 24px; }}
+.cards {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }}
+.card, ul {{ background: var(--card); border-radius: 18px; box-shadow: 0 4px 16px #0001; }}
+.card {{ padding: 18px; text-align: center; }}
+.now {{ outline: 2px solid #42a5f5; }}
+.icon {{ font-size: 3.2rem; margin: 8px 0; }}
+.temp {{ font-size: 1.6rem; font-weight: 700; }}
+.rain {{ color: var(--rain); }}
+ul {{ list-style: none; padding: 4px 16px; margin: 0; }}
+li {{ display: grid; grid-template-columns: 6.5em 2em 1fr 4.5em 4.5em; gap: 8px; align-items: center; padding: 12px 0; }}
+li + li {{ border-top: 1px solid #8883; }}
+li b {{ text-align: right; }}
+@media (max-width: 480px) {{ .now {{ grid-column: 1 / -1; }} li {{ font-size: .85rem; gap: 4px; }} }}
+footer {{ text-align: center; font-size: .8rem; opacity: .7; padding: 24px 16px; }}
 </style>
 </head>
 <body>
-<h1>台灣天氣預報</h1>
-<label>縣市：<select id="city">{options}</select></label>
-{sections}
-<footer>資料來源：中央氣象署開放資料平臺｜網頁更新時間：{updated}（台北時間）</footer>
+<header>
+<h1>🌦️ 台灣天氣預報</h1>
+<select id="city" aria-label="選擇縣市">{options}</select>
+</header>
+<main>{sections}</main>
+<footer>資料來源：中央氣象署開放資料平臺<br>網頁更新時間：{updated}（台北時間）</footer>
 <script>
 const select = document.getElementById("city");
 function show() {{
